@@ -1,0 +1,672 @@
+---
+title: "20  Clustering: jerárquico, k-means y DBSCAN"
+output: html_notebook
+---
+
+## 20.1 Agrupamiento jerárquico.
+
+```{r}
+objetos <- as.character(1:5)
+D_ej <- matrix(c(0,9,3,6,11, 9,0,7,5,10, 3,7,0,9,2,
+                 6,5,9,0,8, 11,10,2,8,0), 5, byrow=TRUE,
+               dimnames=list(objetos, objetos))
+metodos <- c("single", "complete", "average", "ward.D")
+par(mfrow=c(2,2), mar=c(4,3,3,1))
+for (m in metodos) {
+  h <- hclust(as.dist(D_ej), method=m)
+  plot(h, main=m, xlab="", sub="", ylab="Distancia", cex=.85)
+  cat(m, ":", paste(h$height, collapse=", "), "\n")
+}
+```
+
+```{r}
+par(mfrow=c(1,1))
+```
+
+```{r}
+for (m in metodos) {
+  h <- hclust(as.dist(D_ej), method=m)
+  correlacion <- cor(as.vector(as.dist(D_ej)), as.vector(cophenetic(h)))
+  cat(m, "correlación cofenética:", round(correlacion,3), "\n")
+}
+```
+
+```{r}
+library(factoextra)
+```
+
+```{r}
+library(ggplot2)
+
+D <- matrix(
+  c(
+     0,  9,  3,  6, 11,
+     9,  0,  7,  5, 10,
+     3,  7,  0,  9,  2,
+     6,  5,  9,  0,  8,
+    11, 10,  2,  8,  0
+  ),
+  nrow = 5,
+  byrow = TRUE
+)
+
+rownames(D) <- colnames(D) <- as.character(1:5)
+
+d <- as.dist(D)
+
+hc_single <- hclust(d, method = "single")
+
+fviz_dend(
+  hc_single,
+  k = 2,
+  cex = 0.9,
+  main = "Agrupamiento jerárquico: single linkage",
+  xlab = "Objetos",
+  ylab = "Distancia",
+  sub = "",
+  rect = TRUE
+)
+```
+
+```{r}
+fviz_dend(
+  hc_single,
+  k = 2,
+  cex = 0.9,
+  main = "Single linkage: corte en dos grupos",
+  xlab = "Objetos",
+  ylab = "Distancia",
+  sub = "",
+  rect = TRUE
+) +
+  geom_hline(
+    yintercept = 5.5,
+    linetype = "dashed",
+    color = "red"
+  )
+```
+
+```{r}
+cutree(hc_single, k = 2)
+```
+
+```{r}
+hc_single <- hclust(d, method = "single")
+hc_complete <- hclust(d, method = "complete")
+hc_average <- hclust(d, method = "average")
+
+fviz_dend(
+  hc_single,
+  k = 2,
+  main = "Single linkage",
+  rect = TRUE
+)
+```
+
+```{r}
+fviz_dend(
+  hc_complete,
+  k = 2,
+  main = "Complete linkage",
+  rect = TRUE
+)
+```
+
+```{r}
+fviz_dend(
+  hc_average,
+  k = 2,
+  main = "Average linkage",
+  rect = TRUE
+)
+```
+
+```{r}
+correlaciones <- c(
+  Single = cor(d, cophenetic(hc_single)),
+  Complete = cor(d, cophenetic(hc_complete)),
+  Average = cor(d, cophenetic(hc_average))
+)
+
+round(correlaciones, 3)
+```
+
+```{r}
+library(vegan)
+```
+
+```{r}
+ruta <- "datos"
+abundancias <- read.csv(file.path(ruta, "clustering_abundancias_relativas.csv"),
+                        row.names = 1, check.names = FALSE)
+meta <- read.csv(file.path(ruta, "clustering_metadata.csv"),
+                 row.names = 1, check.names = FALSE)
+meta <- meta[rownames(abundancias), , drop = FALSE]
+stopifnot(!anyNA(meta$host_name_family), nrow(abundancias) == 75)
+
+# Bray-Curtis: matriz de disimilitudes entre muestras
+D_bray <- vegan::vegdist(abundancias, method = "bray")
+D <- as.matrix(D_bray)
+
+print(dim(abundancias))
+```
+
+```{r}
+print(table(meta$host_name_family))
+```
+
+```{r}
+print(round(D[1:5, 1:5], 3))
+```
+
+```{r}
+# Identificar los estudios mediante su DOI
+estudios <- sort(unique(meta$doi))
+
+# Asignar E01, E02, ..., E19
+equivalencias <- setNames(
+  sprintf("E%02d", seq_along(estudios)),
+  estudios
+)
+
+meta$study_id <- unname(
+  equivalencias[as.character(meta$doi)]
+)
+
+# Verificar las etiquetas
+stopifnot(!anyNA(meta$study_id))
+
+# Tabla de correspondencias
+unique(meta[, c("doi", "study_id")])
+```
+
+```{r}
+library(factoextra)
+library(ggplot2)
+
+metodos <- c("single", "complete", "average")
+
+arboles <- lapply(
+  metodos,
+  function(m) hclust(D_bray, method = m)
+)
+
+names(arboles) <- metodos
+
+# Conservar el agrupamiento average para los análisis posteriores
+hc <- arboles[["average"]]
+
+# Etiquetas de estudio para los dendrogramas
+etiquetas_muestras <- meta$study_id
+
+for (m in metodos) {
+
+  # Copia para visualización: no modifica los objetos originales
+  hc_plot <- arboles[[m]]
+  hc_plot$labels <- etiquetas_muestras
+
+  p <- fviz_dend(
+    hc_plot,
+    k = 3,
+    show_labels = TRUE,
+    cex = 0.55,
+    rect = TRUE,
+    main = paste("Agrupamiento jerárquico:", m),
+    xlab = "Muestras (estudio de procedencia)",
+    ylab = "Disimilitud de Bray-Curtis",
+    sub = ""
+  )
+
+  print(p)
+}
+```
+
+```{r}
+# Correlación cofenética para cada método
+cor_cof <- sapply(
+  arboles,
+  function(arbol) {
+    cor(D_bray, cophenetic(arbol))
+  }
+)
+
+round(cor_cof, 3)
+```
+
+```{r}
+library(cluster)
+
+# Utilizamos average linkage
+hc <- arboles[["average"]]
+
+ks_h <- 2:10
+
+sil_h <- sapply(ks_h, function(k) {
+
+  labs <- cutree(hc, k = k)
+
+  mean(
+    cluster::silhouette(labs, D_bray)[, "sil_width"]
+  )
+})
+
+plot(
+  ks_h, sil_h,
+  type = "b",
+  pch = 19,
+  xlab = "Número de grupos K",
+  ylab = "Silhouette media",
+  main = "Agrupamiento jerárquico (Bray-Curtis)"
+)
+```
+
+```{r}
+cat(
+  "K con mayor silhouette:",
+  ks_h[which.max(sil_h)],
+  "\n"
+)
+```
+
+## 20.2 K-means.
+
+```{r}
+puntos <- rbind(A=c(5,3),B=c(-1,1),C=c(1,-2),D=c(-3,-2))
+centros <- rbind(colMeans(puntos[c("A","B"),,drop=FALSE]),
+                 colMeans(puntos[c("C","D"),,drop=FALSE]))
+for (paso in 1:10) {
+  d2 <- sapply(1:2,function(j) rowSums(sweep(puntos,2,centros[j,],"-")^2))
+  grupos <- max.col(-d2,ties.method="first")
+  nuevos <- t(sapply(1:2,function(j) colMeans(puntos[grupos==j,,drop=FALSE])))
+  cat("Iteración",paso,":",paste(grupos,collapse=","),"\n")
+  if (isTRUE(all.equal(nuevos,centros))) break
+  centros <- nuevos
+}
+```
+
+```{r}
+print(nuevos)
+```
+
+```{r}
+cat("WSS:",sum(rowSums((puntos-nuevos[grupos,,drop=FALSE])^2)),"\n")
+```
+
+```{r}
+plot(puntos,col=grupos,pch=19,xlab="x1",ylab="x2",main="k-means: ejemplo")
+text(puntos,labels=rownames(puntos),pos=3)
+points(nuevos,pch=4,cex=2,lwd=2)
+```
+
+```{r}
+pcoa <- cmdscale(D_bray, k = 5, eig = TRUE)
+X <- pcoa$points
+colnames(X) <- paste0("PCo", 1:5)
+print(dim(X))
+```
+
+```{r}
+print(round(head(X, 3), 3))
+```
+
+```{r}
+cat("Autovalores negativos:", sum(pcoa$eig < -1e-10), "\n")
+```
+
+```{r}
+set.seed(42)
+ks <- 2:10
+wss <- numeric(length(ks)); sil_k <- numeric(length(ks))
+dX <- dist(X)
+for (j in seq_along(ks)) {
+  fit <- kmeans(X,centers=ks[j],nstart=20,iter.max=100)
+  wss[j] <- fit$tot.withinss
+  sil_k[j] <- mean(cluster::silhouette(fit$cluster,dX)[,"sil_width"])
+}
+par(mfrow=c(1,2))
+plot(ks,wss,type="b",pch=19,xlab="K",ylab="WSS",main="Método del codo")
+plot(ks,sil_k,type="b",pch=19,xlab="K",ylab="Silhouette",main="Silhouette k-means")
+```
+
+```{r}
+par(mfrow=c(1,1))
+set.seed(42)
+km <- kmeans(X,centers=3,nstart=20,iter.max=100)
+k_labels <- km$cluster
+print(table(k_labels)); print(table(k_labels,meta$host_name_family))
+```
+
+```{r}
+library(ggplot2)
+
+# Preparar los datos para las visualizaciones
+df_plot <- data.frame(
+  PCoA1 = X[, 1],
+  PCoA2 = X[, 2],
+  Cluster = factor(k_labels),
+  Familia = meta$host_name_family
+)
+
+# Visualización de los clusters de k-means
+ggplot(df_plot, aes(x = PCoA1, y = PCoA2, color = Cluster)) +
+  geom_point(size = 3, alpha = 0.85) +
+  labs(
+    title = "k-means con K = 3",
+    x = "PCoA1",
+    y = "PCoA2",
+    color = "Cluster"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r}
+# Visualización según la familia de la planta
+ggplot(df_plot, aes(x = PCoA1, y = PCoA2, color = Familia)) +
+  geom_point(size = 3, alpha = 0.85) +
+  labs(
+    title = "Muestras según la familia de la planta",
+    x = "PCoA1",
+    y = "PCoA2",
+    color = "Familia"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+```{r}
+library(cluster)
+library(factoextra)
+library(ggplot2)
+
+# Coeficiente de silhouette de cada muestra
+sil_individual <- cluster::silhouette(
+  k_labels,
+  dist(X)
+)
+
+# Visualización
+factoextra::fviz_silhouette(
+  sil_individual,
+  print.summary = FALSE
+) +
+  labs(
+    title = "Diagrama de silhouette de k-means",
+    x = "Muestras agrupadas por cluster",
+    y = "Coeficiente de silhouette"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+library(mclust)
+```
+
+```{r}
+# Obtener K = 3 grupos del dendrograma average linkage
+h_labels <- cutree(hc, k = 3)
+
+# Comparar las particiones mediante ARI
+cat("ARI jerárquico vs k-means:",
+    adjustedRandIndex(h_labels, k_labels), "\n")
+```
+
+```{r}
+cat("ARI jerárquico vs familia:",
+    adjustedRandIndex(h_labels, meta$host_name_family), "\n")
+```
+
+```{r}
+cat("ARI k-means vs familia:",
+    adjustedRandIndex(k_labels, meta$host_name_family), "\n")
+```
+
+```{r}
+library(ggplot2)
+
+# Tabla de contingencia
+tabla_clusters <- as.data.frame(
+  table(
+    Cluster = factor(k_labels),
+    Familia = meta$host_name_family
+  )
+)
+
+# Mapa de calor
+ggplot(
+  tabla_clusters,
+  aes(x = Familia, y = Cluster, fill = Freq)
+) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = Freq), size = 5) +
+  scale_fill_gradient(
+    low = "white",
+    high = "steelblue"
+  ) +
+  labs(
+    title = "Clusters de k-means y familias de plantas",
+    x = "Familia de la planta",
+    y = "Cluster de k-means",
+    fill = "Muestras"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+## 20.3 DBSCAN: agrupamiento basado en densidad.
+
+```{r}
+library(dbscan)
+```
+
+```{r}
+minPts <- 5
+
+# Distancia al quinto vecino, contando la propia muestra
+kdist <- apply(D, 1, function(v) sort(v)[minPts])
+
+plot(
+  sort(kdist),
+  type = "l",
+  lwd = 2,
+  xlab = "Muestras ordenadas",
+  ylab = "Distancia al quinto vecino",
+  main = "Curva de k-distancias (Bray-Curtis)"
+)
+```
+
+```{r}
+summary(kdist)
+```
+
+```{r}
+# Valor exploratorio inicial
+eps <- as.numeric(quantile(kdist, 0.75))
+
+# DBSCAN sobre Bray-Curtis
+ajuste_db <- dbscan::dbscan(
+  D_bray,
+  eps = eps,
+  minPts = minPts
+)
+
+db_labels <- ajuste_db$cluster
+
+cat("eps utilizado:", round(eps, 3), "\n")
+```
+
+```{r}
+cat("Número de clusters:",
+    length(setdiff(unique(db_labels), 0)), "\n")
+```
+
+```{r}
+cat("Muestras clasificadas como ruido:",
+    sum(db_labels == 0), "\n")
+```
+
+```{r}
+print(table(db_labels))
+```
+
+```{r}
+library(ggplot2)
+
+datos_db <- data.frame(
+  PCoA1 = X[, 1],
+  PCoA2 = X[, 2],
+  Cluster = factor(db_labels),
+  Ruido = db_labels == 0
+)
+
+ggplot(datos_db, aes(x = PCoA1, y = PCoA2)) +
+  geom_point(
+    data = subset(datos_db, !Ruido),
+    aes(color = Cluster),
+    size = 3,
+    alpha = 0.85
+  ) +
+  geom_point(
+    data = subset(datos_db, Ruido),
+    shape = 4,
+    color = "black",
+    size = 3,
+    stroke = 1.2
+  ) +
+  labs(
+    title = "DBSCAN sobre disimilitudes Bray-Curtis",
+    subtitle = "Proyección en las dos primeras coordenadas de PCoA",
+    x = "PCoA1",
+    y = "PCoA2",
+    color = "Cluster"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+```{r}
+eps_valores <- eps * c(0.8, 1, 1.2)
+
+comparacion_db <- data.frame(
+  eps = eps_valores,
+  clusters = NA_integer_,
+  ruido = NA_integer_
+)
+
+for (i in seq_along(eps_valores)) {
+
+  fit <- dbscan::dbscan(
+    D_bray,
+    eps = eps_valores[i],
+    minPts = minPts
+  )
+
+  comparacion_db$clusters[i] <-
+    length(setdiff(unique(fit$cluster), 0))
+
+  comparacion_db$ruido[i] <- sum(fit$cluster == 0)
+}
+
+print(comparacion_db)
+```
+
+## **20.5 Ejercicio final.**
+
+Pregunta: ¿los agrupamientos están relacionados con el país de procedencia?
+
+Durante esta sección analizamos 75 muestras de comunidades microbianas de la rizosfera mediante clustering jerárquico, k-means y DBSCAN.
+
+También comparamos los agrupamientos obtenidos con las familias de plantas utilizando visualizaciones de PCoA y el índice de Rand ajustado (ARI).
+
+Ahora investigaremos una nueva pregunta:
+
+¿Los grupos identificados mediante clustering presentan alguna concordancia con el país de procedencia de las muestras?
+
+Para responderla, reutilizaremos los resultados obtenidos durante la sesión. No es necesario recalcular Bray-Curtis, PCoA ni volver a entrenar los modelos.
+
+
+**20.5.1 Actividades.**
+
+  1. **Explora los países representados.**
+
+Identifica en los metadatos la variable country y determina:
+
+¿Cuántos países diferentes están representados?
+¿Cuántas muestras corresponden a cada país?
+¿La distribución de muestras entre países es equilibrada?
+
+```{r}
+table(meta$country)
+```
+
+```{r}
+summary(meta)
+```
+
+  **R:** Hay ocho países diferentes representados. La distribución no está balanceada.
+  
+2. **Visualiza las muestras según su país de procedencia.**
+
+Reutiliza las dos primeras coordenadas de PCoA y construye una gráfica de dispersión donde cada punto esté coloreado según el país de procedencia.
+
+```{r}
+df_plot2 <- data.frame(
+  PCoA1 = X[, 1],
+  PCoA2 = X[, 2],
+  Cluster = factor(k_labels),
+  Familia = meta$country
+)
+
+ggplot(df_plot2, aes(x = PCoA1, y = PCoA2, color = Familia)) +
+  geom_point(size = 3, alpha = 0.85) +
+  labs(
+    title = "Muestras según el país",
+    x = "PCoA1",
+    y = "PCoA2",
+    color = "Familia"
+  ) +
+  theme_minimal(base_size = 13)
+```
+
+3. **Compara los agrupamientos mediante ARI.**
+
+Calcula el índice de Rand ajustado entre:
+
+- Los clusters de k-means y los países.
+- Los clusters jerárquicos y los países.
+
+Compara los resultados con los ARI obtenidos anteriormente utilizando las familias de plantas.
+
+```{r}
+cat("ARI jerárquico vs país:",
+    adjustedRandIndex(h_labels, meta$country), "\n")
+```
+
+```{r}
+cat("ARI k-means vs país:",
+    adjustedRandIndex(k_labels, meta$country), "\n")
+```
+```{r}
+tabla <- data.frame(
+  Variable = c("Familia", "País"),
+  ARI_jerarquico   = c(10, adjustedRandIndex(h_labels, meta$country)),
+  ARI_k-means   = c(adjustedRandIndex(k_labels, meta$country) , adjustedRandIndex(k_labels, meta$country))
+)
+
+tabla
+```
+
+4. **Interpreta los resultados.**
+
+Responde las siguientes preguntas:
+
+- ¿Las muestras de un mismo país aparecen próximas entre sí en la representación de PCoA?
+
+- ¿Los agrupamientos muestran mayor concordancia con el país de procedencia o con la familia de la planta?
+
+- ¿Cómo podría afectar a la interpretación que algunos países tengan muchas más muestras que otros?
+
+Si encontramos una concordancia elevada entre los clusters y los países, ¿podemos concluir que la ubicación geográfica determina la composición microbiana? ¿Qué otros factores podrían intervenir?
+
+Responde/realiza lo siguiente:
+
+- Una tabla con el número de muestras por país.
+- Una gráfica de PCoA coloreada según el país.
+- Una tabla comparativa de los ARI obtenidos para familias de plantas y países.
+- Una conclusión de un párrafo que responda la pregunta de investigación.
