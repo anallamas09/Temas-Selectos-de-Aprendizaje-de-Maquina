@@ -1,0 +1,601 @@
+---
+title: "18  Análisis de Componentes Principales (PCA)"
+output: html_notebook
+---
+
+## 18.3 Nuestro conjunto de datos: Palmer Penguins.
+
+```{r}
+rm(list = ls())
+library(palmerpenguins)
+library(corrplot)
+variables <- c("bill_length_mm", "bill_depth_mm",
+               "flipper_length_mm", "body_mass_g")
+
+penguins_clean <- as.data.frame(palmerpenguins::penguins[, c("species", variables)])
+
+penguins_clean <- penguins_clean[complete.cases(penguins_clean[,variables]), ]
+
+penguins_clean$species <- as.character(penguins_clean$species)
+
+row.names(penguins_clean) <- NULL
+```
+
+
+```{r}
+X_r <- penguins_clean[, variables]
+especie_r <- penguins_clean$species
+
+dim(X_r)
+
+head(penguins_clean)
+```
+```{r}
+summary(penguins_clean)
+```
+
+```{r}
+cor.mat <- cor(X_r)
+round(cor.mat, 2)
+```
+
+```{r}
+especies <- factor(penguins_clean$species)
+
+colores <- c("Adelie" = "#E68F00",
+             "Chinstrap" = "#56B4E9",
+             "Gentoo" = "#009E73")
+
+pairs(X_r, col = colores[as.character(especies)],
+      pch = 19,
+      main = "Palmer penguins")
+legend("topright",
+       legend = names(colores),
+       col = colores,
+       pch = 19,
+       bty = "n",
+       cex = 0.8)
+```
+
+```{r}
+corrplot(cor.mat,
+         method = "color",
+         type = "upper",
+         order = "original",
+         addCoef.col = "black",
+         tl.col = "black",
+         tl.srt = 45,
+         numer.cex = 0.8)
+```
+
+## 18.4 PCA con datos centrados, sin estandarizar.
+
+```{r}
+pca_raw_r <- prcomp(X_r, center = TRUE, scale. = FALSE)
+
+summary(pca_raw_r)
+```
+```{r}
+round(pca_raw_r$rotation, 3)
+```
+
+## 18.5 PCA después de estandarizar.
+
+```{r}
+pca_r <- prcomp(X_r, center = TRUE, scale. = TRUE)
+summary(pca_r)
+```
+
+## 18.6 ¿Cómo interpretamos los resultados de prcomp()?
+
+```{r}
+round(pca_r$rotation, 3)
+```
+```{r}
+head(pca_r$x)
+```
+```{r}
+pca_r$center
+```
+```{r}
+pca_r$scale
+```
+
+## 18.7 ¿Cuánta varianza explican las componentes?
+
+```{r}
+eta_r <- pca_r$sdev
+pve_r <- eta_r / sum(eta_r)
+pve_acumulada_r <- cumsum(pve_r)
+pve_acumulada_r
+```
+```{r}
+plot(seq_along(pve_r), pve_r, type="b", 
+     pch = 19, 
+     xlab="Componente principal", 
+     ylab = "Proporción de la varianza explicada", 
+     main = "Gráfico de codo de PCA estandarizado",
+     ylim = c(0,1)
+)
+```
+```{r}
+plot(seq_along(pve_acumulada_r), pve_r, type="b", 
+     pch = 19, 
+     xlab="Componente principal", 
+     ylab = "Varianza acumulada", 
+     main = "Varianza acumulada por los componentes",
+     ylim = c(0,1)
+)
+```
+
+## 18.8 Visualización de las observaciones: scores.
+
+```{r}
+library(factoextra)
+
+colores <- c("Adelie" = "#1b9e77",
+             "Chinstrap" = "#d95f02",
+             "Gentoo" = "#7570b3")
+especie_r <- factor(penguins_clean$species,
+                    levels = names(colores))
+fviz_pca_ind(
+  pca_r,
+  geom = "point",
+  habillage = especie_r,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  palette = unname(colores),
+  title = "Palmer Penguins: observaciones en PC1 y PC2"
+)
+```
+
+## 18.9 Interpretación de las variables: direcciones y correlaciones.
+
+```{r}
+fviz_pca_var(
+  pca_r,
+  col.var = "contrib",
+  gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+  repel = TRUE,
+  title = "Palmer Penguins: círculo de correlaciones"
+)
+```
+
+## 18.10 Biplot: observaciones y variables en una misma figura.
+
+```{r}
+fviz_pca_biplot(
+  pca_r,
+  geom.ind = "point",
+  habillage = especie_r,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  palette = unname(colores),
+  col.var = "black",
+  repel = TRUE,
+  title = "Palmer Penguins: biplot de PC1 y PC2"
+  
+)
+```
+```{r}
+fviz_pca_biplot(
+  pca_r,
+  axes = c(1, 3),
+  geom.ind = "point",
+  habillage = especie_r,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  palette = unname(colores),
+  col.var = "black",
+  repel = TRUE,
+  title = "Palmer Penguins: biplot de PC1 y PC3"
+  
+)
+```
+
+## 18.11 Reconstrucción de los datos y pérdida de información.
+
+```{r}
+q <- 2
+
+Tq_r <- pca_r$x[,1:q, drop=FALSE]
+Aq_r <- pca_r$rotation[,1:q, drop=FALSE]
+
+Zhat_r <- Tq_r %*% t(Aq_r)
+
+Xhat_r <- sweep(
+  sweep(Zhat_r, 2, pca_r$scale, "*"),
+  2, pca_r$center, "+"
+
+)
+
+colnames(Xhat_r) <- colnames(X_r)
+```
+
+```{r}
+head(Xhat_r)
+```
+```{r}
+Z_r <- scale(X_r, center = pca_r$center, scale = pca_r$scale)
+
+(error_original_r <- mean((as.matrix(X_r) - Xhat_r)^2))
+
+(error_estandarizado_r <- mean((as.matrix(Z_r) - Zhat_r)^2))
+
+
+```
+```{r}
+library(ggplot2)
+
+comparacion_masa_r <- data.frame(
+  Original = X_r$body_mass_g,
+  Reconstruida = Xhat_r[, "body_mass_g"],
+  Especie = factor(penguins_clean$species)
+)
+
+comparacion_masa_r
+```
+```{r}
+ggplot(comparacion_masa_r,
+       aes(x = Original, y = Reconstruida, color = Especie))+
+  geom_point(alpha = 0.7, size = 1.8)+
+  geom_abline(slope = 1, intercept = 0,
+              linetype = "dashed", color = "gray35")+
+  coord_equal()+
+  scale_color_manual(values = c("Adelie" = "#1b9e77",
+             "Chinstrap" = "#d95f02",
+             "Gentoo" = "#7570b3"))+
+  labs(title = "Masa corporal: valores originales y reconstrucción",
+       subtitle = "Reconstrucción utilizando PC1 y PC2",
+       x = "Masa corporal original (g)",
+       y = "Masa corporal reconstruida (g)",
+       color = "Especie")+
+  theme_minimal()
+```
+```{r}
+
+v <- seq_len(4)
+
+for (q in 1:4) {
+  Tq_r <- pca_r$x[,1:q, drop=FALSE]
+  Aq_r <- pca_r$rotation[,1:q, drop=FALSE]
+  
+  Zhat_r <- Tq_r %*% t(Aq_r)
+  
+  Xhat_r <- sweep(
+    sweep(Zhat_r, 2, pca_r$scale, "*"),
+    2, pca_r$center, "+"
+  
+  )
+  
+  colnames(Xhat_r) <- colnames(X_r)
+  
+  Z_r <- scale(X_r, center = pca_r$center, scale = pca_r$scale)
+
+  error_original_r <- mean((as.matrix(X_r) - Xhat_r)^2)
+  
+  error_estandarizado_r <- mean((as.matrix(Z_r) - Zhat_r)^2)
+
+  v[q] <- error_estandarizado_r
+  
+}
+
+v
+```
+```{r}
+plot(seq_len(4), v, type="b", 
+     pch = 19, 
+     xlab="Número de componentes", 
+     ylab = "Error estandarizado", 
+     main = "Error de construcción según el número de componentes"
+)
+```
+```{r}
+fviz_eig(
+  pca_r,
+  addlabels = TRUE,
+  barfill = "steelblue",
+  barcolor = "steelblue",
+  main = "Varianza explicada por componente"
+)
+```
+```{r}
+library(reticulate)
+sk_datasets_r <- reticulate::import("sklearn.datasets",
+                                    convert = TRUE)
+```
+
+```{r}
+wine_obj_r <- sk_datasets_r$load_wine()
+```
+
+```{r}
+wine_r <- as.data.frame(wine_obj_r$data)
+names(wine_r) <- as.character(wine_obj_r$feature_names)
+
+wine_grupos_r <- factor(as.integer(wine_obj_r$target),
+                        labels = c("Clase 0", "Clase 1", "Clase 2"))
+
+dim(wine_r)
+head(wine_r)
+```
+
+```{r}
+wine_pca_crudo_r <- prcomp(
+  wine_r,
+  center = TRUE,
+  scale. = FALSE,
+)
+
+summary(wine_pca_crudo_r)
+```
+```{r}
+wine_pca_std_r <- prcomp(
+  wine_r,
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(wine_pca_std_r)
+```
+
+```{r}
+fviz_pca_ind(wine_pca_std_r,
+             geom="point",
+             habillage = wine_grupos_r,
+             addEllipses = TRUE,
+             ellipse.level = 0.95,
+             title = "Wine: PCA estandarizado")
+```
+
+```{r}
+fviz_pca_biplot(wine_pca_std_r,
+  geom.ind = "point",
+  habillage = wine_grupos_r,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  col.var = "black",
+  repel = TRUE,
+  title = "Wine: biplot de PC1 y PC2")
+```
+
+```{r}
+fviz_eig(wine_pca_std_r,
+         addlabels = TRUE,
+         barfill = "steelblue",
+         barcolor = "steelblue")
+```
+
+## Ejercicios
+
+**18.14.1 Ejercicio 1. Interpretación conceptual.** Explica con tus palabras qué diferencia hay entre una carga y una puntuación. ¿Por qué las etiquetas de especie no se incluyen en la matriz 𝑋? ¿Qué implica que PC1 explique más varianza que PC2?
+
+  **R:**
+
+**18.14.2 Ejercicio 2. PCA con Breast Cancer Wisconsin.** El conjunto de datos Breast Cancer Wisconsin contiene mediciones numéricas obtenidas de imágenes digitalizadas de muestras celulares. Cada observación corresponde a una muestra y se dispone de una etiqueta que indica si el diagnóstico es benigno o maligno.
+
+El objetivo es explorar la estructura de las variables y determinar qué información podemos obtener mediante PCA.
+
+Carga de los datos
+
+Puedes utilizar cualquiera de las siguientes alternativas:
+
+```{r}
+sk <- reticulate::import("sklearn.datasets", convert = TRUE)
+bc <- sk$load_breast_cancer()
+
+datos_bc <- as.data.frame(bc$data)
+names(datos_bc) <- bc$feature_names
+
+diagnostico <- factor(
+  bc$target,
+  levels = c(0, 1),
+  labels = c("Maligno", "Benigno")
+)
+
+# Exploración inicial
+dim(datos_bc)
+head(datos_bc)
+str(datos_bc)
+summary(datos_bc)
+table(diagnostico)
+```
+
+**Preguntas.**
+
+1) Explora las variables disponibles y determina si es conveniente estandarizarlas antes de aplicar PCA. Justifica tu decisión.
+
+  **R:** Sí es conveniente estandarizar las variables porque hay variables en unidades de cien, mientras otras en decimas.
+
+2) Realiza PCA y analiza la proporción de varianza explicada por las primeras componentes. ¿Cuántas componentes necesitas para explicar al menos el 90 % de la varianza?
+
+```{r}
+datos_bc_clean <- datos_bc
+
+datos_bc_clean$diagnostico <- diagnostico
+
+variables_bc <- names(datos_bc)
+
+datos_bc_clean <- datos_bc_clean[complete.cases(datos_bc_clean), ]
+row.names(datos_bc_clean) <- NULL
+
+X_bc <- datos_bc_clean[, variables_bc]
+diagnostico_bc <- datos_bc_clean$diagnostico
+
+cat("Dimensiones de la matriz numérica:", dim(X_bc), "\n")
+```
+```{r}
+pca_bc <- prcomp(X_bc, center = TRUE, scale. = TRUE)
+
+eta_bc <- pca_bc$sdev^2
+pve_bc <- eta_bc / sum(eta_bc)
+(pve_acumulada_bc <- cumsum(pve_bc))
+```
+
+```{r}
+num_componentes <- which(pve_acumulada_bc >= 0.9)[1]
+num_componentes
+```
+
+3) Construye una representación de las observaciones mediante PC1 y PC2. Utiliza los diagnósticos únicamente para identificar los grupos en la gráfica.
+
+```{r}
+colores2 <- c("Benigno" = "#1b9e77", "Maligno" = "#d95f02")
+diagnostico_bc <- factor(datos_bc_clean$diagnostico, levels = names(colores2))
+
+fviz_pca_ind(
+  pca_bc,
+  geom = "point",
+  habillage = diagnostico_bc,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  palette = unname(colores2),
+  title = "Breast Cancer Wisconsin: observaciones en PC1 y PC2"
+)
+```
+
+4) Examina las direcciones principales e identifica las variables que más contribuyen a PC1 y PC2. ¿Qué características parecen explicar las principales diferencias entre las observaciones?
+
+```{r}
+fviz_pca_biplot(
+  pca_bc,
+  geom.ind = "point",
+  habillage = diagnostico_bc,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  palette = unname(colores2),
+  col.var = "black",
+  repel = TRUE,
+  title = "Breast Cancer Wisconsin: biplot de PC1 y PC2"
+)
+```
+
+  **R:** Los tumores malignos están más asociados con el tamaño y forma; en cambio, los tumores benignos se agrupan más por concavidad y compacidad.
+
+5) Interpreta tus resultados: ¿qué tan útil es la representación bidimensional para visualizar las diferencias entre los diagnósticos? ¿Qué limitaciones tiene esta interpretación?
+
+  **R:** Permite bajar la dimensionalidad y visualizar datos; no obstante, se pierde información y no es tan fácil de interpretar.
+
+**18.14.3 Ejercicio 3. PCA con Decathlon.** El conjunto de datos Decathlon contiene resultados de atletas en diferentes pruebas de decatlón, incluyendo carreras, saltos y lanzamientos.
+
+A diferencia del ejercicio anterior, aquí las variables representan mediciones de desempeño deportivo. El objetivo será identificar patrones de rendimiento y explorar qué características de los atletas se relacionan con las primeras componentes principales.
+
+Carga de los datos
+
+El conjunto decathlon2 está disponible en el paquete factoextra.
+
+```{r}
+data("decathlon2", package = "factoextra")
+
+# Exploración inicial
+dim(decathlon2)
+head(decathlon2)
+str(decathlon2)
+summary(decathlon2)
+names(decathlon2)
+
+# Selección de atletas y pruebas activas
+datos_decathlon <- decathlon2[1:23, 1:10]
+
+dim(datos_decathlon)
+head(datos_decathlon)
+```
+
+**Preguntas.**
+
+1) Examina las diez variables deportivas. ¿Qué diferencias existen entre sus unidades de medición? ¿Por qué podrían afectar los resultados de PCA?
+
+  **R:** Existen variables en unidades de cien, mientras otras solo en unidades. Ésto puede hacer que las variables con unidades muy altas dominen en la varianza.
+
+2) Realiza PCA y determina cuánta varianza explican las primeras dos componentes. ¿Cuántas componentes necesitas para explicar al menos el 90 % de la varianza total?
+
+```{r}
+decathlon_clean <- decathlon2[1:23, c(1:10, 13)]
+
+# Rescatamos los nombres de los atletas antes de reiniciar los row.names
+decathlon_clean$atleta <- rownames(decathlon_clean)
+
+# 2. Definimos las variables numéricas (las 10 pruebas del decatlón)
+variables_dec <- names(decathlon2)[1:10]
+
+# 3. Conservamos solo datos completos (sin NA) y limpiamos row.names (igual que en clase)
+decathlon_clean <- decathlon_clean[complete.cases(decathlon_clean[, variables_dec]), ]
+decathlon_clean$Competition <- as.character(decathlon_clean$Competition)
+row.names(decathlon_clean) <- NULL
+
+# 4. Separamos en la matriz numérica (X) y los vectores de agrupación/etiquetas
+X_decathlon <- decathlon_clean[, variables_dec]
+competencia_dec <- decathlon_clean$Competition
+atletas_dec <- decathlon_clean$atleta
+
+# 5. Verificamos las dimensiones[cite: 2]
+cat("Dimensiones de la matriz numérica:", dim(X_decathlon), "\n")
+```
+```{r}
+pca_dec <- prcomp(X_decathlon, center = TRUE, scale. = TRUE)
+
+eta_dec <- pca_dec$sdev^2
+pve_dec <- eta_dec / sum(eta_dec)
+(pve_acumulada_dec <- cumsum(pve_dec))
+```
+```{r}
+num_componentes3 <- which(pve_acumulada_dec >= 0.9)[1]
+num_componentes3
+```
+
+3) Construye el círculo de correlaciones de las variables. Identifica qué pruebas deportivas presentan asociaciones positivas y cuáles muestran relaciones negativas.
+
+```{r}
+fviz_pca_var(
+  pca_dec,
+  col.var = "contrib",
+  gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+  repel = TRUE,
+  title = "Decathlon: círculo de correlaciones"
+)
+```
+
+X100m hurdle, x400m y x100m muestran relación entre ellas; long.jump, discus y shot.put; pole.vault y x1500m. 
+
+
+4) Representa a los atletas en el plano PC1–PC2. Identifica algunos atletas con puntuaciones extremas y utiliza las variables asociadas a cada componente para interpretar sus posiciones.
+
+```{r}
+
+fviz_pca_ind(
+  pca_dec,
+  geom = c("point", "text"),
+  habillage = competencia_dec,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  repel = TRUE,
+  title = "Decathlon: observaciones en PC1 y PC2"
+)
+```
+
+  **R:** El 11 está muy al extremo en el lado izquierdo del eje x, lo que puede significar que tiene más relación/rendimiento con las pruebas de velocidad; en cambio, el punto 14 está del lado derecho, donde hay más relación hacia pruebas de saltos.
+
+5) Construye un biplot e interpreta conjuntamente los resultados de los atletas y las pruebas deportivas.
+
+```{r}
+fviz_pca_biplot(
+  pca_dec,
+  geom.ind = "point",
+  habillage = competencia_dec,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  col.var = "black",
+  repel = TRUE,
+  title = "Decathlon: biplot de PC1 y PC2"
+)
+```
+
+Los atletas de OlympicG se concentran más del lado derecho, donde están las variables shot put, discus y long jump. Es decir, pruebas de tiro y salto.
+
+En cambio, los atletas de Decastar están más agrupados a la izquierda, con las variables relacionadas a las carreras/pruebas de velocidad.
+
+6) A partir de tus resultados, explica qué características del rendimiento deportivo parecen resumir PC1 y PC2. ¿Consideras que dos componentes son suficientes para describir adecuadamente a los atletas?
+
+PC1 parece resumir pruebas de velocidad; en cambio, PC2 con pruebas de salto. 
+
+No porque apenas y completan un 60% de la variabilidad. 
